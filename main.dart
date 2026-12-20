@@ -1,0 +1,469 @@
+import 'dart:async';
+import 'package:flutter/material.dart';
+import 'package:flutter_blue_plus/flutter_blue_plus.dart';
+import 'package:permission_handler/permission_handler.dart';
+import 'controller.dart';
+import 'protocol.dart';
+
+const ink = Color(0xFF14222B);
+const paper = Color(0xFFE9EDEF);
+const signal = Color(0xFFE4572E);
+
+void main() => runApp(const App());
+
+class App extends StatelessWidget {
+  const App({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'Onvo Kontrol',
+      debugShowCheckedModeBanner: false,
+      theme: ThemeData(
+        useMaterial3: true,
+        scaffoldBackgroundColor: paper,
+        colorScheme: ColorScheme.fromSeed(
+          seedColor: signal,
+          brightness: Brightness.light,
+          primary: ink,
+          secondary: signal,
+          surface: paper,
+        ),
+        appBarTheme: const AppBarTheme(
+          backgroundColor: paper,
+          foregroundColor: ink,
+          elevation: 0,
+        ),
+      ),
+      home: const ScanPage(),
+    );
+  }
+}
+
+String nameOf(ScanResult r) {
+  final adv = r.advertisementData.advName;
+  return adv.isNotEmpty ? adv : r.device.platformName;
+}
+
+class ScanPage extends StatefulWidget {
+  const ScanPage({super.key});
+
+  @override
+  State<ScanPage> createState() => _ScanPageState();
+}
+
+class _ScanPageState extends State<ScanPage> {
+  List<ScanResult> results = [];
+  bool scanning = false;
+  StreamSubscription? _s1;
+  StreamSubscription? _s2;
+
+  @override
+  void initState() {
+    super.initState();
+    _s1 = FlutterBluePlus.scanResults.listen((r) {
+      if (mounted) setState(() => results = r);
+    });
+    _s2 = FlutterBluePlus.isScanning.listen((s) {
+      if (mounted) setState(() => scanning = s);
+    });
+  }
+
+  @override
+  void dispose() {
+    _s1?.cancel();
+    _s2?.cancel();
+    super.dispose();
+  }
+
+  void _msg(String m) =>
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m)));
+
+  Future<void> _scan() async {
+    await [
+      Permission.bluetoothScan,
+      Permission.bluetoothConnect,
+      Permission.locationWhenInUse,
+    ].request();
+    final state = await FlutterBluePlus.adapterState.first;
+    if (state != BluetoothAdapterState.on) {
+      _msg('Bluetooth kapalı. Açıp tekrar deneyin.');
+      return;
+    }
+    await FlutterBluePlus.startScan(timeout: const Duration(seconds: 8));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final list = results.where((r) => nameOf(r).isNotEmpty).toList()
+      ..sort((a, b) => b.rssi.compareTo(a.rssi));
+    return Scaffold(
+      appBar: AppBar(title: const Text('Scooter bul')),
+      body: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: SizedBox(
+              width: double.infinity,
+              child: FilledButton(
+                onPressed: scanning ? null : _scan,
+                child: Text(scanning ? 'Aranıyor...' : 'Cihazları ara'),
+              ),
+            ),
+          ),
+          Expanded(
+            child: list.isEmpty
+                ? const Center(
+                    child: Padding(
+                      padding: EdgeInsets.all(24),
+                      child: Text(
+                        'Scooter\'ı açın, resmi uygulamanın bağlı olmadığından emin olun ve cihazları arayın.',
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
+                  )
+                : ListView.separated(
+                    itemCount: list.length,
+                    separatorBuilder: (_, __) => const Divider(height: 1),
+                    itemBuilder: (_, i) {
+                      final r = list[i];
+                      final n = nameOf(r);
+                      final likely = n.toLowerCase().contains('road gear');
+                      return ListTile(
+                        leading: Icon(
+                          Icons.electric_scooter,
+                          color: likely ? signal : ink,
+                        ),
+                        title: Text(n),
+                        subtitle: Text(
+                          '${r.device.remoteId}   sinyal ${r.rssi}',
+                        ),
+                        trailing: likely ? const Text('Muhtemel scooter') : null,
+                        onTap: () async {
+                          await FlutterBluePlus.stopScan();
+                          if (!context.mounted) return;
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => DashboardPage(device: r.device),
+                            ),
+                          );
+                        },
+                      );
+                    },
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class DashboardPage extends StatefulWidget {
+  final BluetoothDevice device;
+  const DashboardPage({super.key, required this.device});
+
+  @override
+  State<DashboardPage> createState() => _DashboardPageState();
+}
+
+class _DashboardPageState extends State<DashboardPage> {
+  final ctrl = ScooterController();
+  final rawCtrl = TextEditingController();
+  bool autoChecksum = true;
+  String selectedMode = '';
+
+  @override
+  void initState() {
+    super.initState();
+    ctrl.connect(widget.device);
+  }
+
+  @override
+  void dispose() {
+    ctrl.disconnect();
+    ctrl.dispose();
+    rawCtrl.dispose();
+    super.dispose();
+  }
+
+  void _msg(String m) =>
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m)));
+
+  bool _stopped() {
+    if (ctrl.t.speed > 2) {
+      _msg('Önce durun. Hareket halindeyken bu ayar değiştirilmez.');
+      return false;
+    }
+    return true;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: ctrl,
+      builder: (context, _) {
+        final t = ctrl.t;
+        return Scaffold(
+          appBar: AppBar(
+            title: Text(ctrl.status),
+            actions: [
+              IconButton(
+                icon: Icon(
+                  ctrl.connected
+                      ? Icons.bluetooth_connected
+                      : Icons.bluetooth_disabled,
+                ),
+                onPressed: ctrl.connected
+                    ? null
+                    : () => ctrl.connect(widget.device),
+                tooltip: 'Yeniden bağlan',
+              ),
+            ],
+          ),
+          body: ListView(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 32),
+            children: [
+              if (t.newHardware)
+                Container(
+                  margin: const EdgeInsets.only(bottom: 12),
+                  padding: const EdgeInsets.all(12),
+                  color: const Color(0xFFFFE3D9),
+                  child: const Text(
+                    'Yeni donanım algılandı. Kilit, far ve vites komutları farklı olabilir. Teşhis bölümünden gelen yanıtlara bakın.',
+                  ),
+                ),
+              _speed(t),
+              const SizedBox(height: 20),
+              _battery(t),
+              const SizedBox(height: 20),
+              _stats(t),
+              const SizedBox(height: 28),
+              const Text('Sürüş modu',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+              const SizedBox(height: 8),
+              _modes(),
+              const SizedBox(height: 24),
+              _controls(t),
+              const SizedBox(height: 8),
+              ExpansionTile(
+                title: const Text('Vites'),
+                subtitle: const Text('Sadece dururken değiştirin'),
+                children: [
+                  Wrap(
+                    spacing: 8,
+                    children: Cmd.gears.entries
+                        .map((e) => OutlinedButton(
+                              onPressed: ctrl.connected
+                                  ? () {
+                                      if (_stopped()) ctrl.sendHex(e.value);
+                                    }
+                                  : null,
+                              child: Text(e.key),
+                            ))
+                        .toList(),
+                  ),
+                  const SizedBox(height: 12),
+                ],
+              ),
+              ExpansionTile(
+                title: const Text('Teşhis'),
+                subtitle: const Text('Ham komut gönder, trafiği izle'),
+                children: [_diagnostics()],
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _speed(Telemetry t) {
+    return Column(
+      children: [
+        const SizedBox(height: 8),
+        Text(
+          t.speed.round().toString(),
+          style: const TextStyle(
+            fontSize: 132,
+            fontWeight: FontWeight.w800,
+            height: 1,
+            color: ink,
+          ),
+        ),
+        const Text('km/sa', style: TextStyle(fontSize: 18, color: ink)),
+      ],
+    );
+  }
+
+  Widget _battery(Telemetry t) {
+    final b = t.battery;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            const Text('Batarya'),
+            Text(b == null ? '-' : '%$b',
+                style: const TextStyle(fontWeight: FontWeight.w700)),
+          ],
+        ),
+        const SizedBox(height: 6),
+        LinearProgressIndicator(
+          value: b == null ? 0 : b / 100,
+          minHeight: 10,
+          color: (b ?? 100) < 20 ? signal : ink,
+          backgroundColor: const Color(0xFFCBD3D8),
+        ),
+      ],
+    );
+  }
+
+  Widget _stat(String label, String value) {
+    return Expanded(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(label, style: const TextStyle(fontSize: 13)),
+          const SizedBox(height: 2),
+          Text(value,
+              style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700)),
+        ],
+      ),
+    );
+  }
+
+  Widget _stats(Telemetry t) {
+    return Column(
+      children: [
+        Row(children: [
+          _stat('Bu yolculuk', '${t.trip.toStringAsFixed(1)} km'),
+          _stat('Toplam', '${t.total.toStringAsFixed(1)} km'),
+        ]),
+        const SizedBox(height: 16),
+        Row(children: [
+          _stat('Sıcaklık', t.temp == null ? '-' : '${t.temp} °C'),
+          _stat('Vites', t.gear),
+        ]),
+      ],
+    );
+  }
+
+  Widget _modes() {
+    return SegmentedButton<String>(
+      emptySelectionAllowed: true,
+      showSelectedIcon: false,
+      segments: Cmd.modes.keys
+          .map((k) => ButtonSegment<String>(value: k, label: Text(k)))
+          .toList(),
+      selected: selectedMode.isEmpty ? <String>{} : {selectedMode},
+      onSelectionChanged: ctrl.connected
+          ? (s) {
+              if (s.isEmpty || !_stopped()) return;
+              final k = s.first;
+              setState(() => selectedMode = k);
+              ctrl.sendHex(Cmd.modes[k]!);
+            }
+          : null,
+    );
+  }
+
+  Widget _controls(Telemetry t) {
+    final on = ctrl.connected;
+    return Column(
+      children: [
+        Row(children: [
+          Expanded(
+            child: FilledButton.tonal(
+              onPressed: on ? () => ctrl.sendHex(Cmd.lightOn) : null,
+              child: const Text('Far aç'),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: FilledButton.tonal(
+              onPressed: on ? () => ctrl.sendHex(Cmd.lightOff) : null,
+              child: const Text('Far kapat'),
+            ),
+          ),
+        ]),
+        const SizedBox(height: 12),
+        Row(children: [
+          Expanded(
+            child: FilledButton(
+              onPressed: on ? () => ctrl.sendHex(Cmd.lock) : null,
+              child: const Text('Kilitle'),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: OutlinedButton(
+              onPressed: on ? () => ctrl.sendHex(Cmd.unlock) : null,
+              child: const Text('Kilidi aç'),
+            ),
+          ),
+        ]),
+        if (t.lockRaw != '-')
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text('Kilit yanıtı: ${t.lockRaw}',
+                style: const TextStyle(fontSize: 12)),
+          ),
+      ],
+    );
+  }
+
+  Widget _diagnostics() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        TextField(
+          controller: rawCtrl,
+          decoration: const InputDecoration(
+            labelText: 'Hex komut',
+            hintText: 'FF 55 17 01 02',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Checksum\'ı otomatik ekle'),
+          subtitle: const Text('Açıkken son bayt yazılmaz'),
+          value: autoChecksum,
+          onChanged: (v) => setState(() => autoChecksum = v),
+        ),
+        FilledButton(
+          onPressed: ctrl.connected
+              ? () {
+                  var b = hexToBytes(rawCtrl.text);
+                  if (b.isEmpty) return;
+                  if (autoChecksum) b = withChecksum(b);
+                  ctrl.sendBytes(b);
+                }
+              : null,
+          child: const Text('Gönder'),
+        ),
+        const SizedBox(height: 12),
+        Container(
+          height: 240,
+          width: double.infinity,
+          padding: const EdgeInsets.all(8),
+          color: ink,
+          child: SingleChildScrollView(
+            reverse: true,
+            child: SelectableText(
+              ctrl.log.isEmpty ? 'Henüz trafik yok' : ctrl.log.join('\n'),
+              style: const TextStyle(
+                color: Colors.white,
+                fontFamily: 'monospace',
+                fontSize: 12,
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 8),
+      ],
+    );
+  }
+}

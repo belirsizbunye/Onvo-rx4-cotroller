@@ -1,0 +1,186 @@
+import 'dart:async';
+import 'package:flutter/foundation.dart';
+import 'package:flutter_blue_plus/flutter_blue_plus.dart';
+import 'protocol.dart';
+
+class ScooterController extends ChangeNotifier {
+  BluetoothDevice? device;
+  BluetoothCharacteristic? _w;
+  BluetoothCharacteristic? _n;
+  StreamSubscription? _dataSub;
+  StreamSubscription? _connSub;
+  Timer? _loop;
+  final FrameParser _parser = FrameParser();
+
+  final Telemetry t = Telemetry();
+  final List<String> log = [];
+  bool connected = false;
+  String status = 'Bağlı değil';
+
+  void _addLog(String s) {
+    log.add(s);
+    if (log.length > 200) log.removeAt(0);
+  }
+
+  Future<void> connect(BluetoothDevice d) async {
+    status = 'Bağlanıyor...';
+    notifyListeners();
+    try {
+      await d.connect(timeout: const Duration(seconds: 15));
+      device = d;
+      _connSub = d.connectionState.listen((s) {
+        if (s == BluetoothConnectionState.disconnected) {
+          _cleanup('Bağlantı koptu');
+        }
+      });
+      final services = await d.discoverServices();
+      for (final s in services) {
+        for (final c in s.characteristics) {
+          if (c.uuid == writeUuid) _w = c;
+          if (c.uuid == notifyUuid) _n = c;
+        }
+      }
+      if (_w == null || _n == null) {
+        throw 'Scooter karakteristikleri bulunamadı (8877 / 8888)';
+      }
+      await _n!.setNotifyValue(true);
+      _dataSub = _n!.onValueReceived.listen(_onData);
+      connected = true;
+      status = 'Bağlandı';
+      _addLog('Bağlandı: ${d.remoteId}');
+      notifyListeners();
+      await sendHex(Cmd.hwVersion);
+      await sendHex(Cmd.init28);
+      _loop = Timer.periodic(const Duration(seconds: 2), (_) {
+        sendHex(Cmd.loop, quiet: true);
+      });
+    } catch (e) {
+      _cleanup('Hata: $e');
+    }
+  }
+
+  void _cleanup(String msg) {
+    _loop?.cancel();
+    _dataSub?.cancel();
+    _connSub?.cancel();
+    _loop = null;
+    _dataSub = null;
+    _connSub = null;
+    _w = null;
+    _n = null;
+    connected = false;
+    status = msg;
+    _addLog(msg);
+    notifyListeners();
+  }
+
+  Future<void> disconnect() async {
+    final d = device;
+    _cleanup('Bağlı değil');
+    try {
+      await d?.disconnect();
+    } catch (_) {}
+  }
+
+  Future<void> sendBytes(List<int> bytes, {bool quiet = false}) async {
+    final w = _w;
+    if (w == null) return;
+    try {
+      final noResp = !w.properties.write && w.properties.writeWithoutResponse;
+      await w.write(bytes, withoutResponse: noResp);
+      if (!quiet) {
+        _addLog('→ ${bytesToHex(bytes)}');
+        notifyListeners();
+      }
+    } catch (e) {
+      _addLog('Gönderilemedi: $e');
+      notifyListeners();
+    }
+  }
+
+  Future<void> sendHex(String hex, {bool quiet = false}) =>
+      sendBytes(hexToBytes(hex), quiet: quiet);
+
+  void _onData(List<int> v) {
+    _addLog('← ${bytesToHex(v)}');
+    for (final f in _parser.add(v)) {
+      _handle(f);
+    }
+    notifyListeners();
+  }
+
+  int _be(List<int> d, int from, int to) {
+    var r = 0;
+    for (var i = from; i < to && i < d.length; i++) {
+      r = (r << 8) | d[i];
+    }
+    return r;
+  }
+
+  String _gearName(int v) {
+    const names = {1: 'P', 2: 'D1', 3: 'D2', 4: 'D3', 5: 'D4', 6: 'D5'};
+    return names[v] ?? '?';
+  }
+
+  void _handle(Frame f) {
+    final d = f.data;
+    switch (f.cmd) {
+      case 0x02:
+        if (d.length == 8) t.newHardware = true;
+        break;
+      // Eski donanım
+      case 0x0A:
+        t.speed = _be(d, 0, d.length) / 1000.0;
+        break;
+      case 0x0B:
+        t.trip = _be(d, 0, d.length) / 1000.0;
+        break;
+      case 0x0C:
+        t.total = _be(d, 0, d.length) / 1000.0;
+        break;
+      case 0x0D:
+        t.battery = _be(d, 0, d.length).clamp(0, 100);
+        break;
+      case 0x11:
+        t.temp = _be(d, 0, d.length);
+        break;
+      case 0x17:
+        t.lockRaw = bytesToHex(d);
+        break;
+      case 0x1F:
+        if (d.isNotEmpty) t.gear = _gearName(d[0]);
+        break;
+      case 0x24:
+        if (d.isNotEmpty) t.light = (d[0] & 0x0F) == 1;
+        break;
+      // Yeni donanım
+      case 0x27:
+        if (d.isNotEmpty) t.light = (d[0] & 0x0F) == 1;
+        break;
+      case 0x29:
+        if (d.length >= 2) t.gear = _gearName(d[1]);
+        break;
+      case 0x30:
+        if (d.length >= 10) {
+          t.trip = _be(d, 2, 6) / 1000.0;
+          t.total = _be(d, 6, 10) / 1000.0;
+        }
+        break;
+      case 0x31:
+        if (d.length >= 6) {
+          t.battery = d[0].clamp(0, 100);
+          t.temp = d[3];
+          t.speed = _be(d, 4, 6) / 1000.0;
+        }
+        break;
+    }
+  }
+
+  @override
+  void dispose() {
+    _loop?.cancel();
+    _dataSub?.cancel();
+    _connSub?.cancel();
+    super.dispose();
+  }
+}
