@@ -342,7 +342,7 @@ class _DashboardPageState extends State<DashboardPage> {
 
   Widget _levels(Telemetry t) {
     const keys = ['Eco', 'D', 'S'];
-    final sel = (t.gearNo >= 1 && t.gearNo <= 3) ? keys[t.gearNo - 1] : null;
+    final sel = (t.gearNo >= 2 && t.gearNo <= 4) ? keys[t.gearNo - 2] : null;
     return SegmentedButton<String>(
       emptySelectionAllowed: true,
       showSelectedIcon: false,
@@ -513,6 +513,11 @@ class _DashboardPageState extends State<DashboardPage> {
           child: const Text('Gönder'),
         ),
         const SizedBox(height: 12),
+        Text('Son gönderilen: ${ctrl.lastSent}',
+            style: const TextStyle(fontSize: 12)),
+        Text('Son kilit cevabı: ${ctrl.t.lockRaw}',
+            style: const TextStyle(fontSize: 12)),
+        const SizedBox(height: 8),
         Container(
           height: 240,
           width: double.infinity,

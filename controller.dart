@@ -17,8 +17,16 @@ class ScooterController extends ChangeNotifier {
   bool connected = false;
   String status = 'Bağlı değil';
 
+  String lastSent = '-';
+
+  String _ts() {
+    final n = DateTime.now();
+    String two(int v) => v.toString().padLeft(2, '0');
+    return '${two(n.minute)}:${two(n.second)}';
+  }
+
   void _addLog(String s) {
-    log.add(s);
+    log.add('${_ts()} $s');
     if (log.length > 200) log.removeAt(0);
   }
 
@@ -89,6 +97,7 @@ class ScooterController extends ChangeNotifier {
       final noResp = !w.properties.write && w.properties.writeWithoutResponse;
       await w.write(bytes, withoutResponse: noResp);
       if (!quiet) {
+        lastSent = '${_ts()}  ${bytesToHex(bytes)}';
         _addLog('→ ${bytesToHex(bytes)}');
         notifyListeners();
       }
@@ -118,7 +127,7 @@ class ScooterController extends ChangeNotifier {
   }
 
   String _gearName(int v) {
-    const names = {1: 'Eco', 2: 'D', 3: 'S', 4: 'D3', 5: 'D4', 6: 'D5'};
+    const names = {1: 'P', 2: 'Eco', 3: 'D', 4: 'S', 5: 'D4', 6: 'D5'};
     return names[v] ?? '?';
   }
 
