@@ -118,7 +118,7 @@ class ScooterController extends ChangeNotifier {
   }
 
   String _gearName(int v) {
-    const names = {1: 'P', 2: 'D1', 3: 'D2', 4: 'D3', 5: 'D4', 6: 'D5'};
+    const names = {1: 'Eco', 2: 'D', 3: 'S', 4: 'D3', 5: 'D4', 6: 'D5'};
     return names[v] ?? '?';
   }
 
@@ -128,7 +128,6 @@ class ScooterController extends ChangeNotifier {
       case 0x02:
         if (d.length == 8) t.newHardware = true;
         break;
-      // Eski donanım
       case 0x0A:
         t.speed = _be(d, 0, d.length) / 1000.0;
         break;
@@ -146,9 +145,34 @@ class ScooterController extends ChangeNotifier {
         break;
       case 0x17:
         t.lockRaw = bytesToHex(d);
+        if (d.isNotEmpty) t.locked = d[0] == 2 ? true : (d[0] == 1 ? false : null);
+        break;
+      case 0x18:
+        if (d.isNotEmpty) t.unit = d[0];
+        break;
+      case 0x1A:
+        if (d.isNotEmpty) t.bootMode = d[0];
+        break;
+      case 0x1B:
+        if (d.isNotEmpty) {
+          const v = {1: 24, 2: 36, 3: 48, 4: 60};
+          t.voltage = v[d[0]];
+        }
+        break;
+      case 0x1C:
+        t.wheelInch = _be(d, 0, d.length) / 10.0;
+        break;
+      case 0x1D:
+        if (d.isNotEmpty) t.cruise = d[0] == 1;
         break;
       case 0x1F:
-        if (d.isNotEmpty) t.gear = _gearName(d[0]);
+        if (d.isNotEmpty) {
+          t.gearNo = d[0];
+          t.gear = _gearName(d[0]);
+        }
+        break;
+      case 0x22:
+        t.driveMinutes = _be(d, 0, d.length);
         break;
       case 0x24:
         if (d.isNotEmpty) t.light = (d[0] & 0x0F) == 1;
@@ -158,7 +182,10 @@ class ScooterController extends ChangeNotifier {
         if (d.isNotEmpty) t.light = (d[0] & 0x0F) == 1;
         break;
       case 0x29:
-        if (d.length >= 2) t.gear = _gearName(d[1]);
+        if (d.length >= 2) {
+          t.gearNo = d[1];
+          t.gear = _gearName(d[1]);
+        }
         break;
       case 0x30:
         if (d.length >= 10) {

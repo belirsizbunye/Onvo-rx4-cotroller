@@ -171,7 +171,6 @@ class _DashboardPageState extends State<DashboardPage> {
   final ctrl = ScooterController();
   final rawCtrl = TextEditingController();
   bool autoChecksum = true;
-  String selectedMode = '';
 
   @override
   void initState() {
@@ -196,6 +195,12 @@ class _DashboardPageState extends State<DashboardPage> {
       return false;
     }
     return true;
+  }
+
+  String _time(int minutes) {
+    final h = (minutes ~/ 60).toString().padLeft(2, '0');
+    final m = (minutes % 60).toString().padLeft(2, '0');
+    return '$h:$m';
   }
 
   @override
@@ -224,47 +229,24 @@ class _DashboardPageState extends State<DashboardPage> {
           body: ListView(
             padding: const EdgeInsets.fromLTRB(20, 0, 20, 32),
             children: [
-              if (t.newHardware)
-                Container(
-                  margin: const EdgeInsets.only(bottom: 12),
-                  padding: const EdgeInsets.all(12),
-                  color: const Color(0xFFFFE3D9),
-                  child: const Text(
-                    'Yeni donanım algılandı. Kilit, far ve vites komutları farklı olabilir. Teşhis bölümünden gelen yanıtlara bakın.',
-                  ),
-                ),
               _speed(t),
               const SizedBox(height: 20),
               _battery(t),
               const SizedBox(height: 20),
               _stats(t),
               const SizedBox(height: 28),
-              const Text('Sürüş modu',
+              const Text('Sürüş kademesi',
                   style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
               const SizedBox(height: 8),
-              _modes(),
+              _levels(t),
               const SizedBox(height: 24),
               _controls(t),
               const SizedBox(height: 8),
               ExpansionTile(
-                title: const Text('Vites'),
-                subtitle: const Text('Sadece dururken değiştirin'),
-                children: [
-                  Wrap(
-                    spacing: 8,
-                    children: Cmd.gears.entries
-                        .map((e) => OutlinedButton(
-                              onPressed: ctrl.connected
-                                  ? () {
-                                      if (_stopped()) ctrl.sendHex(e.value);
-                                    }
-                                  : null,
-                              child: Text(e.key),
-                            ))
-                        .toList(),
-                  ),
-                  const SizedBox(height: 12),
-                ],
+                title: const Text('Araç ayarları'),
+                subtitle:
+                    const Text('Hız sabitleme, başlatma modu, birim, öz test'),
+                children: [_settings(t)],
               ),
               ExpansionTile(
                 title: const Text('Teşhis'),
@@ -291,7 +273,8 @@ class _DashboardPageState extends State<DashboardPage> {
             color: ink,
           ),
         ),
-        const Text('km/sa', style: TextStyle(fontSize: 18, color: ink)),
+        Text(t.unit == 2 ? 'mil/sa' : 'km/sa',
+            style: const TextStyle(fontSize: 18, color: ink)),
       ],
     );
   }
@@ -335,35 +318,42 @@ class _DashboardPageState extends State<DashboardPage> {
   }
 
   Widget _stats(Telemetry t) {
+    final u = t.unit == 2 ? 'mil' : 'km';
+    final lock = t.locked == null ? '-' : (t.locked! ? 'Kilitli' : 'Açık');
     return Column(
       children: [
         Row(children: [
-          _stat('Bu yolculuk', '${t.trip.toStringAsFixed(1)} km'),
-          _stat('Toplam', '${t.total.toStringAsFixed(1)} km'),
+          _stat('Bu yolculuk', '${t.trip.toStringAsFixed(1)} $u'),
+          _stat('Toplam', '${t.total.toStringAsFixed(1)} $u'),
         ]),
         const SizedBox(height: 16),
         Row(children: [
+          _stat('Sürüş süresi', _time(t.driveMinutes)),
           _stat('Sıcaklık', t.temp == null ? '-' : '${t.temp} °C'),
-          _stat('Vites', t.gear),
+        ]),
+        const SizedBox(height: 16),
+        Row(children: [
+          _stat('Kademe', t.gear),
+          _stat('Kilit', lock),
         ]),
       ],
     );
   }
 
-  Widget _modes() {
+  Widget _levels(Telemetry t) {
+    const keys = ['Eco', 'D', 'S'];
+    final sel = (t.gearNo >= 1 && t.gearNo <= 3) ? keys[t.gearNo - 1] : null;
     return SegmentedButton<String>(
       emptySelectionAllowed: true,
       showSelectedIcon: false,
-      segments: Cmd.modes.keys
+      segments: keys
           .map((k) => ButtonSegment<String>(value: k, label: Text(k)))
           .toList(),
-      selected: selectedMode.isEmpty ? <String>{} : {selectedMode},
+      selected: sel == null ? <String>{} : {sel},
       onSelectionChanged: ctrl.connected
           ? (s) {
               if (s.isEmpty || !_stopped()) return;
-              final k = s.first;
-              setState(() => selectedMode = k);
-              ctrl.sendHex(Cmd.modes[k]!);
+              ctrl.sendHex(Cmd.levels[s.first]!);
             }
           : null,
     );
@@ -404,14 +394,92 @@ class _DashboardPageState extends State<DashboardPage> {
             ),
           ),
         ]),
-        if (t.lockRaw != '-')
-          Padding(
-            padding: const EdgeInsets.only(top: 8),
-            child: Text('Kilit yanıtı: ${t.lockRaw}',
-                style: const TextStyle(fontSize: 12)),
-          ),
       ],
     );
+  }
+
+  Widget _settings(Telemetry t) {
+    final on = ctrl.connected;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(children: [
+          _stat('Akü voltajı', t.voltage == null ? '-' : '${t.voltage} V'),
+          _stat('Jant çapı',
+              t.wheelInch == null ? '-' : '${t.wheelInch!.toStringAsFixed(1)} inç'),
+        ]),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Hız sabitleme'),
+          value: t.cruise ?? false,
+          onChanged: on
+              ? (v) => ctrl.sendHex(v ? Cmd.cruiseOn : Cmd.cruiseOff)
+              : null,
+        ),
+        const Text('Başlatma modu'),
+        const SizedBox(height: 6),
+        SegmentedButton<int>(
+          emptySelectionAllowed: true,
+          showSelectedIcon: false,
+          segments: const [
+            ButtonSegment(value: 1, label: Text('Sıfırdan')),
+            ButtonSegment(value: 2, label: Text('İtmeli')),
+          ],
+          selected: t.bootMode == null ? <int>{} : {t.bootMode!},
+          onSelectionChanged: on
+              ? (s) {
+                  if (s.isEmpty || !_stopped()) return;
+                  ctrl.sendHex(s.first == 1 ? Cmd.bootZero : Cmd.bootPush);
+                }
+              : null,
+        ),
+        const SizedBox(height: 16),
+        const Text('Hız birimi'),
+        const SizedBox(height: 6),
+        SegmentedButton<int>(
+          emptySelectionAllowed: true,
+          showSelectedIcon: false,
+          segments: const [
+            ButtonSegment(value: 1, label: Text('km/sa')),
+            ButtonSegment(value: 2, label: Text('mil/sa')),
+          ],
+          selected: t.unit == null ? <int>{} : {t.unit!},
+          onSelectionChanged: on
+              ? (s) {
+                  if (s.isEmpty) return;
+                  ctrl.sendHex(s.first == 1 ? Cmd.unitKm : Cmd.unitMile);
+                }
+              : null,
+        ),
+        const SizedBox(height: 16),
+        OutlinedButton(
+          onPressed: on ? _confirmSelfTest : null,
+          child: const Text('Araç öz testi'),
+        ),
+        const SizedBox(height: 12),
+      ],
+    );
+  }
+
+  Future<void> _confirmSelfTest() async {
+    if (!_stopped()) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Öz test başlatılsın mı?'),
+        content: const Text(
+            'Scooter durmalı ve tekerleğin etrafı boş olmalı.'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(c, false),
+              child: const Text('Vazgeç')),
+          FilledButton(
+              onPressed: () => Navigator.pop(c, true),
+              child: const Text('Başlat')),
+        ],
+      ),
+    );
+    if (ok == true) ctrl.sendHex(Cmd.selfTest);
   }
 
   Widget _diagnostics() {

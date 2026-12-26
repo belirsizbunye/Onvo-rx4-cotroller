@@ -28,14 +28,18 @@ class Cmd {
     'D5': 'FF551F010680',
   };
 
-  /// DİKKAT: Eco / D / S ile bu komutların eşleşmesi henüz doğrulanmadı.
-  /// 0x10 komutu orijinalde Elektrik / Yardımlı / Sürüş modudur.
-  /// Test ederken tekerlek havada olmalı. Yanlışsa sadece burayı değiştirin.
-  static const modes = <String, String>{
-    'Eco': 'FF5510010166',
-    'D': 'FF5510010267',
-    'S': 'FF5510010368',
+  /// Bu scooter 3 kademe kabul ediyor (vites komutu 1, 2, 3).
+  /// Eco / D / S ile eşleşme tahmindir, scooter ekranından doğrulayın.
+  /// Yanlışsa sadece buradaki isimleri değiştirin.
+  static const levels = <String, String>{
+    'Eco': 'FF551F010175',
+    'D': 'FF551F010276',
+    'S': 'FF551F010377',
   };
+
+  static const bootZero = 'FF551A010170';
+  static const bootPush = 'FF551A010271';
+  static const selfTest = 'FF551E02000074';
 }
 
 List<int> hexToBytes(String s) {
@@ -98,6 +102,14 @@ class Telemetry {
   double trip = 0; // km
   double total = 0; // km
   String gear = '-';
+  int gearNo = 0;
+  int driveMinutes = 0;
+  int? voltage;
+  double? wheelInch;
+  bool? cruise;
+  int? bootMode; // 1 sıfırdan, 2 itmeli
+  int? unit; // 1 km, 2 mil
+  bool? locked;
   bool? light;
   String lockRaw = '-';
   bool newHardware = false;
