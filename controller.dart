@@ -18,6 +18,7 @@ class ScooterController extends ChangeNotifier {
   String status = 'Bağlı değil';
 
   String lastSent = '-';
+  int pinAttempts = 0;
 
   String _ts() {
     final n = DateTime.now();
@@ -187,6 +188,13 @@ class ScooterController extends ChangeNotifier {
         if (d.isNotEmpty) t.light = (d[0] & 0x0F) == 1;
         break;
       // Yeni donanım
+      case 0x25:
+        t.lockRaw = '25: ${bytesToHex(d)}';
+        if (d.length >= 2) {
+          if (d[0] == 0 && d[1] == 0) t.locked = false;
+          if (d[0] == 1 && d[1] == 1) t.locked = true;
+        }
+        break;
       case 0x27:
         if (d.isNotEmpty) t.light = (d[0] & 0x0F) == 1;
         break;

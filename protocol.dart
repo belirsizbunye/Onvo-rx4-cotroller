@@ -28,13 +28,12 @@ class Cmd {
     'D5': 'FF551F010680',
   };
 
-  /// Bu scooter 3 kademe kabul ediyor (vites komutu 1, 2, 3).
-  /// Eco / D / S ile eşleşme tahmindir, scooter ekranından doğrulayın.
-  /// Yanlışsa sadece buradaki isimleri değiştirin.
+  /// Scooter ekranıyla doğrulandı: vites komutu 2 = Eco, 3 = D, 4 = S.
+  /// (Komut 1 = P, 5 ve 6 bu scooter'da çalışmıyor.)
   static const levels = <String, String>{
-    'Eco': 'FF551F010175',
-    'D': 'FF551F010276',
-    'S': 'FF551F010377',
+    'Eco': 'FF551F010276',
+    'D': 'FF551F010377',
+    'S': 'FF551F010478',
   };
 
   static const bootZero = 'FF551A010170';
@@ -113,4 +112,11 @@ class Telemetry {
   bool? light;
   String lockRaw = '-';
   bool newHardware = false;
+}
+
+/// Şifreli kilit açma (komut 0x25). Orijinal koddan çıkarım:
+/// FF 55 25 06 00 00 [d1] [d2] [d3] [d4] CHK, her rakam ayrı bayt (0x00-0x09).
+List<int> unlockPinFrame(String pin) {
+  final digits = pin.split('').map((c) => int.parse(c)).toList();
+  return withChecksum([0xFF, 0x55, 0x25, 0x06, 0x00, 0x00, ...digits]);
 }

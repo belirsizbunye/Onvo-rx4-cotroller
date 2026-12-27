@@ -170,6 +170,7 @@ class DashboardPage extends StatefulWidget {
 class _DashboardPageState extends State<DashboardPage> {
   final ctrl = ScooterController();
   final rawCtrl = TextEditingController();
+  final pinCtrl = TextEditingController(text: '0000');
   bool autoChecksum = true;
 
   @override
@@ -183,6 +184,7 @@ class _DashboardPageState extends State<DashboardPage> {
     ctrl.disconnect();
     ctrl.dispose();
     rawCtrl.dispose();
+    pinCtrl.dispose();
     super.dispose();
   }
 
@@ -359,6 +361,20 @@ class _DashboardPageState extends State<DashboardPage> {
     );
   }
 
+  void _unlockWithPin() {
+    final pin = pinCtrl.text;
+    if (!RegExp(r'^\d{4}$').hasMatch(pin)) {
+      _msg('Şifre 4 haneli olmalı.');
+      return;
+    }
+    if (ctrl.pinAttempts >= 3) {
+      _msg('3 deneme yapıldı. Daha fazla denemek scooter\'ı geçici kilitleyebilir.');
+      return;
+    }
+    ctrl.pinAttempts++;
+    ctrl.sendBytes(unlockPinFrame(pin));
+  }
+
   Widget _controls(Telemetry t) {
     final on = ctrl.connected;
     return Column(
@@ -391,6 +407,29 @@ class _DashboardPageState extends State<DashboardPage> {
             child: OutlinedButton(
               onPressed: on ? () => ctrl.sendHex(Cmd.unlock) : null,
               child: const Text('Kilidi aç'),
+            ),
+          ),
+        ]),
+        const SizedBox(height: 12),
+        Row(children: [
+          SizedBox(
+            width: 100,
+            child: TextField(
+              controller: pinCtrl,
+              keyboardType: TextInputType.number,
+              maxLength: 4,
+              decoration: const InputDecoration(
+                labelText: 'Şifre',
+                counterText: '',
+                border: OutlineInputBorder(),
+              ),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: FilledButton.tonal(
+              onPressed: on ? _unlockWithPin : null,
+              child: const Text('Şifreyle kilidi aç'),
             ),
           ),
         ]),
