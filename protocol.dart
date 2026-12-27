@@ -28,13 +28,17 @@ class Cmd {
     'D5': 'FF551F010680',
   };
 
-  /// Scooter ekranıyla doğrulandı: vites komutu 2 = Eco, 3 = D, 4 = S.
-  /// (Komut 1 = P, 5 ve 6 bu scooter'da çalışmıyor.)
+  /// Komut numarası, scooter'ın bildirdiği kademeden 1 eksiktir:
+  /// komut 1 -> Eco, komut 2 -> D, komut 3 -> S (bildirilen değer 2, 3, 4).
+  /// Gerçek kullanımla doğrulandı.
   static const levels = <String, String>{
-    'Eco': 'FF551F010276',
-    'D': 'FF551F010377',
-    'S': 'FF551F010478',
+    'Eco': 'FF551F010175',
+    'D': 'FF551F010276',
+    'S': 'FF551F010377',
   };
+
+  /// Ambiyans ışığı efekti (orijinaldeki eski donanım komutu, her gönderimde sıradaki efekt).
+  static const ambientEffect = 'FF5519010270';
 
   static const bootZero = 'FF551A010170';
   static const bootPush = 'FF551A010271';

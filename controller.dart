@@ -19,6 +19,7 @@ class ScooterController extends ChangeNotifier {
 
   String lastSent = '-';
   int pinAttempts = 0;
+  Completer<void>? _w25;
 
   String _ts() {
     final n = DateTime.now();
@@ -108,6 +109,24 @@ class ScooterController extends ChangeNotifier {
     }
   }
 
+  /// Şifre değiştirme = yeni şifreyle kilitleme (orijinal uygulamadaki akış):
+  /// 1) 00 01 + şifre, 2) scooter yanıtlayınca 01 01 + şifre.
+  Future<String> lockWithNewPin(String pin) async {
+    if (!connected) return 'Bağlı değil.';
+    final digits = pin.split('').map((c) => int.parse(c)).toList();
+    _w25 = Completer<void>();
+    await sendBytes(withChecksum([0xFF, 0x55, 0x25, 0x06, 0x00, 0x01, ...digits]));
+    try {
+      await _w25!.future.timeout(const Duration(seconds: 3));
+    } catch (_) {
+      _w25 = null;
+      return 'Scooter yanıt vermedi, şifre değiştirilmedi.';
+    }
+    _w25 = null;
+    await sendBytes(withChecksum([0xFF, 0x55, 0x25, 0x06, 0x01, 0x01, ...digits]));
+    return 'Komut gönderildi. Scooter yeni şifreyle kilitlenmeli.';
+  }
+
   Future<void> sendHex(String hex, {bool quiet = false}) =>
       sendBytes(hexToBytes(hex), quiet: quiet);
 
@@ -156,6 +175,7 @@ class ScooterController extends ChangeNotifier {
       case 0x17:
         t.lockRaw = bytesToHex(d);
         if (d.isNotEmpty) t.locked = d[0] == 2 ? true : (d[0] == 1 ? false : null);
+        if (t.locked == false) pinAttempts = 0;
         break;
       case 0x18:
         if (d.isNotEmpty) t.unit = d[0];
@@ -189,6 +209,7 @@ class ScooterController extends ChangeNotifier {
         break;
       // Yeni donanım
       case 0x25:
+        if (_w25 != null && !_w25!.isCompleted) _w25!.complete();
         t.lockRaw = '25: ${bytesToHex(d)}';
         if (d.length >= 2) {
           if (d[0] == 0 && d[1] == 0) t.locked = false;

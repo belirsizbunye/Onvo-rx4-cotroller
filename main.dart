@@ -171,6 +171,8 @@ class _DashboardPageState extends State<DashboardPage> {
   final ctrl = ScooterController();
   final rawCtrl = TextEditingController();
   final pinCtrl = TextEditingController(text: '0000');
+  final newPinCtrl = TextEditingController();
+  final newPin2Ctrl = TextEditingController();
   bool autoChecksum = true;
 
   @override
@@ -185,6 +187,8 @@ class _DashboardPageState extends State<DashboardPage> {
     ctrl.dispose();
     rawCtrl.dispose();
     pinCtrl.dispose();
+    newPinCtrl.dispose();
+    newPin2Ctrl.dispose();
     super.dispose();
   }
 
@@ -244,6 +248,16 @@ class _DashboardPageState extends State<DashboardPage> {
               const SizedBox(height: 24),
               _controls(t),
               const SizedBox(height: 8),
+              ExpansionTile(
+                title: const Text('Kilit şifresi'),
+                subtitle: const Text('Şifreyi değiştir'),
+                children: [_pinChange()],
+              ),
+              ExpansionTile(
+                title: const Text('Ambiyans ışığı'),
+                subtitle: const Text('Renk ve efekt'),
+                children: [_ambient()],
+              ),
               ExpansionTile(
                 title: const Text('Araç ayarları'),
                 subtitle:
@@ -375,6 +389,135 @@ class _DashboardPageState extends State<DashboardPage> {
     ctrl.sendBytes(unlockPinFrame(pin));
   }
 
+  Future<void> _changePin() async {
+    final a = newPinCtrl.text;
+    final b = newPin2Ctrl.text;
+    if (!RegExp(r'^\d{4}$').hasMatch(a)) {
+      _msg('Yeni şifre 4 haneli rakam olmalı.');
+      return;
+    }
+    if (a != b) {
+      _msg('Şifreler aynı değil.');
+      return;
+    }
+    if (ctrl.t.locked != false) {
+      _msg('Şifreyi değiştirmek için scooter açık (kilitsiz) olmalı.');
+      return;
+    }
+    if (!_stopped()) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Şifre değiştirilsin mi?'),
+        content: Text(
+            'Scooter yeni şifre ($a) ile KİLİTLENECEK. Açmak için bu şifreyi girmen gerekecek. Şifreyi bir yere not et, unutursan kilidi açamayabilirsin.'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(c, false),
+              child: const Text('Vazgeç')),
+          FilledButton(
+              onPressed: () => Navigator.pop(c, true),
+              child: const Text('Değiştir ve kilitle')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    final result = await ctrl.lockWithNewPin(a);
+    if (!mounted) return;
+    pinCtrl.text = a;
+    newPinCtrl.clear();
+    newPin2Ctrl.clear();
+    _msg(result);
+  }
+
+  Widget _ambient() {
+    final on = ctrl.connected;
+    const colors = <String, List<int>>{
+      'Kapat': [0, 0, 0],
+      'Beyaz': [255, 255, 255],
+      'Kırmızı': [255, 0, 0],
+      'Yeşil': [0, 255, 0],
+      'Mavi': [0, 0, 255],
+      'Mor': [160, 32, 240],
+      'Sarı': [255, 200, 0],
+    };
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          'Bir renk seç. "Kapat" siyah renk gönderir, ışığı söndürmesi beklenir. Efekt moduna dönmek için "Efekti değiştir"e bas.',
+          style: TextStyle(fontSize: 13),
+        ),
+        const SizedBox(height: 12),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: colors.entries
+              .map((e) => ActionChip(
+                    avatar: CircleAvatar(
+                      radius: 10,
+                      backgroundColor: Color.fromARGB(
+                          255, e.value[0], e.value[1], e.value[2]),
+                    ),
+                    label: Text(e.key),
+                    onPressed: on
+                        ? () => ctrl.sendBytes(withChecksum(
+                            [0xFF, 0x55, 0x15, 0x03, ...e.value]))
+                        : null,
+                  ))
+              .toList(),
+        ),
+        const SizedBox(height: 16),
+        OutlinedButton(
+          onPressed: on ? () => ctrl.sendHex(Cmd.ambientEffect) : null,
+          child: const Text('Efekti değiştir'),
+        ),
+        const SizedBox(height: 12),
+      ],
+    );
+  }
+
+  Widget _pinChange() {
+    final on = ctrl.connected;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          'Yeni şifre scooter\'a kilitlenirken yazılır. İşlem sonunda scooter kilitli kalır, yeni şifreyle açarsın.',
+          style: TextStyle(fontSize: 13),
+        ),
+        const SizedBox(height: 12),
+        TextField(
+          controller: newPinCtrl,
+          keyboardType: TextInputType.number,
+          maxLength: 4,
+          decoration: const InputDecoration(
+            labelText: 'Yeni şifre',
+            counterText: '',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        const SizedBox(height: 12),
+        TextField(
+          controller: newPin2Ctrl,
+          keyboardType: TextInputType.number,
+          maxLength: 4,
+          decoration: const InputDecoration(
+            labelText: 'Yeni şifre (tekrar)',
+            counterText: '',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        const SizedBox(height: 12),
+        FilledButton(
+          onPressed: on ? _changePin : null,
+          child: const Text('Değiştir ve kilitle'),
+        ),
+        const SizedBox(height: 12),
+      ],
+    );
+  }
+
   Widget _controls(Telemetry t) {
     final on = ctrl.connected;
     return Column(
@@ -405,7 +548,7 @@ class _DashboardPageState extends State<DashboardPage> {
           const SizedBox(width: 12),
           Expanded(
             child: OutlinedButton(
-              onPressed: on ? () => ctrl.sendHex(Cmd.unlock) : null,
+              onPressed: on ? _unlockWithPin : null,
               child: const Text('Kilidi aç'),
             ),
           ),
@@ -426,10 +569,10 @@ class _DashboardPageState extends State<DashboardPage> {
             ),
           ),
           const SizedBox(width: 12),
-          Expanded(
-            child: FilledButton.tonal(
-              onPressed: on ? _unlockWithPin : null,
-              child: const Text('Şifreyle kilidi aç'),
+          const Expanded(
+            child: Text(
+              'Kilidi açmak için 4 haneli şifreyi girip "Kilidi aç"a basın.',
+              style: TextStyle(fontSize: 12),
             ),
           ),
         ]),
