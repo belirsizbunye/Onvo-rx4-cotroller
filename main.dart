@@ -173,6 +173,8 @@ class _DashboardPageState extends State<DashboardPage> {
   final pinCtrl = TextEditingController(text: '0000');
   final newPinCtrl = TextEditingController();
   final newPin2Ctrl = TextEditingController();
+  bool ambientNew = true;
+  int _fx = 0;
   bool autoChecksum = true;
 
   @override
@@ -430,6 +432,12 @@ class _DashboardPageState extends State<DashboardPage> {
     _msg(result);
   }
 
+  List<int> _ambientFrame(int mode, {int r = 0, int g = 0, int b = 0, int fx = 0}) {
+    final front = (ctrl.t.light ?? false) ? 1 : 0;
+    return withChecksum(
+        [0xFF, 0x55, 0x27, 0x06, front, mode, r, g, b, fx]);
+  }
+
   Widget _ambient() {
     final on = ctrl.connected;
     const colors = <String, List<int>>{
@@ -448,7 +456,14 @@ class _DashboardPageState extends State<DashboardPage> {
           'Bir renk seç. "Kapat" siyah renk gönderir, ışığı söndürmesi beklenir. Efekt moduna dönmek için "Efekti değiştir"e bas.',
           style: TextStyle(fontSize: 13),
         ),
-        const SizedBox(height: 12),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Yeni paket biçimi'),
+          subtitle: const Text('Çalışmazsa kapatıp eski biçimi dene'),
+          value: ambientNew,
+          onChanged: (v) => setState(() => ambientNew = v),
+        ),
+        const SizedBox(height: 4),
         Wrap(
           spacing: 8,
           runSpacing: 8,
@@ -461,15 +476,27 @@ class _DashboardPageState extends State<DashboardPage> {
                     ),
                     label: Text(e.key),
                     onPressed: on
-                        ? () => ctrl.sendBytes(withChecksum(
-                            [0xFF, 0x55, 0x15, 0x03, ...e.value]))
+                        ? () => ctrl.sendBytes(ambientNew
+                            ? _ambientFrame(0,
+                                r: e.value[0], g: e.value[1], b: e.value[2])
+                            : withChecksum(
+                                [0xFF, 0x55, 0x15, 0x03, ...e.value]))
                         : null,
                   ))
               .toList(),
         ),
         const SizedBox(height: 16),
         OutlinedButton(
-          onPressed: on ? () => ctrl.sendHex(Cmd.ambientEffect) : null,
+          onPressed: on
+              ? () {
+                  if (ambientNew) {
+                    _fx = (_fx + 1) % 8;
+                    ctrl.sendBytes(_ambientFrame(1, fx: _fx));
+                  } else {
+                    ctrl.sendHex(Cmd.ambientEffect);
+                  }
+                }
+              : null,
           child: const Text('Efekti değiştir'),
         ),
         const SizedBox(height: 12),
