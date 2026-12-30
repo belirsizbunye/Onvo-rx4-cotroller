@@ -1,0 +1,46 @@
+name: APK derle
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+
+      - name: Android proje iskeletini olustur
+        run: flutter create --platforms=android --project-name onvo_kontrol --org tr.onvo build_app
+
+      - name: Kaynak dosyalari yerlestir
+        run: |
+          cp pubspec.yaml build_app/pubspec.yaml
+          cp main.dart controller.dart protocol.dart build_app/lib/
+
+      - name: Bluetooth izinlerini ekle
+        run: |
+          M=build_app/android/app/src/main/AndroidManifest.xml
+          P='<uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30"/><uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30"/><uses-permission android:name="android.permission.BLUETOOTH_SCAN"/><uses-permission android:name="android.permission.BLUETOOTH_CONNECT"/><uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>'
+          sed -i "s|<application|${P}<application|" "$M"
+          sed -i 's|android:label="[^"]*"|android:label="Onvo Kontrol"|' "$M"
+
+      - name: Derle
+        working-directory: build_app
+        run: |
+          flutter pub get
+          flutter build apk --release
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: onvo-kontrol-apk
+          path: build_app/build/app/outputs/flutter-apk/app-release.apk
